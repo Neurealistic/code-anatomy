@@ -2,39 +2,49 @@
   "name": "@neurealistic/code-anatomy",
   "version": "0.0.0",
   "description": "Visualize code and code changes",
-  "type": "module",
+  "displayName": "Code Anatomy",
+  "publisher": "neurealistic",
   "license": "UNLICENSED",
   "author": "Neurealistic",
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=18"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
   "bin": {
     "code-anatomy": "./dist/cli.js"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": [
-    "dist"
-  ],
-  "engines": {
-    "node": ">=20"
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "code-anatomy.open",
+        "title": "Open Panel",
+        "category": "Code Anatomy"
+      },
+      {
+        "command": "code-anatomy.getLayout",
+        "title": "Log Editor Layout",
+        "category": "Code Anatomy"
+      }
+    ]
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsx watch src/cli.ts",
-    "start": "node dist/cli.js",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "vscode:prepublish": "npm run build",
+    "start": "node dist/cli.js",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "tsx": "^4.19.2",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.24.0",
     "typescript": "^5.7.2"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }
