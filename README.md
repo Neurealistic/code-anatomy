@@ -12,6 +12,24 @@ Target capabilities this tool is being developed toward:
 - [ ] **Capture business-level AI analysis along the relationship flow** — a UI to fill in and collect AI analysis that ties a code module and its git change to the product's business meaning (e.g. *"what does this change mean for the product's business?"*), threaded through the code ↔ change relationship graph.
 - [ ] **Ship a VS Code extension** — so the AI can interact with the analysis and display it directly inside VS Code.
 
+## Status
+
+Scaffolded — nothing in the Goals list is functional yet, but the foundation is in place.
+
+**Done**
+- VS Code extension skeleton: command `code-anatomy.open` opens a webview panel (`panel.ts`); `actions.ts` is the capability layer (`getLayout` / `openInColumn` / `closeTabByLabel`); esbuild build (`dist/extension.js` + `dist/cli.js`); typecheck green.
+- Repo public at `Neurealistic/code-anatomy`.
+
+**Next — pick up here**
+1. **Graph core** (Goal 1) — replace the `analyze()` stub in `index.ts` with a real parser + relationship model (calls / imports / module deps) and a git-diff overlay.
+2. **Render in the webview** — `panel.ts` `renderGraph()` currently dumps JSON; draw the actual graph (the panel + message plumbing already works).
+3. **MCP bridge** — expose `getLayout` / `openInColumn` / `renderGraph` as MCP tools (via `code --add-mcp` or the VS Code MCP provider API) so an AI can drive the panel.
+4. **Business-analysis UI** (Goal 2).
+
+**Before publishing** — add `LICENSE`, `repository`, and an `icon` to `package.json` (the Marketplace warns without them); see [Publish](#publish).
+
+**Capability note (verified):** from a terminal the `code` CLI can open / goto / diff files in the running window and read window + workspace via `code --status`, but it *cannot* read per-tab layout, close tabs, or render a webview — those need this extension. That gap is exactly what `actions.ts` + the MCP bridge fill.
+
 ## Run the extension
 
 ```bash
