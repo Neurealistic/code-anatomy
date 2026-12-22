@@ -39,9 +39,17 @@
       ]
     },
     "commands": [
+      { "command": "code-anatomy.addAccount", "title": "Add Account", "category": "Code Anatomy", "icon": "$(add)" },
+      { "command": "code-anatomy.refresh", "title": "Refresh", "category": "Code Anatomy", "icon": "$(refresh)" },
       { "command": "code-anatomy.open", "title": "Open Panel", "category": "Code Anatomy" },
       { "command": "code-anatomy.getLayout", "title": "Log Editor Layout", "category": "Code Anatomy" }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "code-anatomy.addAccount", "when": "view == codeAnatomy.repos", "group": "navigation@1" },
+        { "command": "code-anatomy.refresh", "when": "view == codeAnatomy.repos", "group": "navigation@2" }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",

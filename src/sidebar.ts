@@ -47,6 +47,29 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private saveRepos(r: ReposByAccount) { return this.ctx.globalState.update(REPOS_KEY, r); }
   private reviewed(): Set<string> { return new Set(this.ctx.globalState.get<string[]>(REVIEWED_KEY, [])); }
   private saveReviewed(s: Set<string>) { return this.ctx.globalState.update(REVIEWED_KEY, [...s]); }
+  private repoCache: Record<string, RepoHit[]> = {};
+
+  async addAccount() {
+    await vscode.authentication.getSession("github", SCOPES, { createIfNone: true, clearSessionPreference: true });
+    await this.pushState();
+  }
+  refresh() {
+    this.repoCache = {};
+    this.post({ type: "refresh" });
+    void this.pushState();
+  }
+  private async allRepos(account: string): Promise<RepoHit[]> {
+    const cached = this.repoCache[account];
+    if (cached) return cached;
+    const out: RepoHit[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const batch = await api<RepoHit[]>(account, `user/repos?per_page=100&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`);
+      out.push(...batch.map(r => ({ full_name: r.full_name, private: r.private })));
+      if (batch.length < 100) break;
+    }
+    this.repoCache[account] = out;
+    return out;
+  }
 
   resolveWebviewView(view: vscode.WebviewView) {
     this.webview = view.webview;
@@ -71,27 +94,24 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       switch (m?.type) {
         case "ready": return void this.pushState();
 
-        case "addAccount": {
-          await vscode.authentication.getSession("github", SCOPES, { createIfNone: true, clearSessionPreference: true });
-          return void this.pushState();
-        }
+        case "addAccount": return void this.addAccount();
 
-        case "logout": {
-          const ok = await vscode.window.showWarningMessage(
-            `Remove ${m.account} from Code Anatomy? (Full GitHub sign-out is in VS Code's Accounts menu, bottom-left.)`,
-            { modal: true }, "Remove");
-          if (ok !== "Remove") return;
-          const r = this.repos(); delete r[m.account]; await this.saveRepos(r);
-          return void this.pushState();
+        case "acctMenu": {
+          const pick = await vscode.window.showQuickPick(["Add repository", "Sign out / remove account"],
+            { title: m.account, placeHolder: "Account" });
+          if (pick === "Add repository") return this.post({ type: "openAdd", account: m.account });
+          if (pick === "Sign out / remove account") {
+            const r = this.repos(); delete r[m.account]; await this.saveRepos(r);
+            void vscode.window.showInformationMessage(`Removed ${m.account}. Full GitHub sign-out is in VS Code's Accounts menu (bottom-left).`);
+            return void this.pushState();
+          }
+          return;
         }
 
         case "searchRepos": {
-          const q = String(m.query ?? "").trim();
-          const path = q
-            ? `search/repositories?per_page=20&q=${encodeURIComponent(`${q} in:name fork:true`)}`
-            : `user/repos?per_page=20&sort=updated&affiliation=owner,collaborator,organization_member`;
-          const res = await api<RepoHit[] | { items: RepoHit[] }>(m.account, path);
-          const items = (Array.isArray(res) ? res : res.items).map(r => ({ full_name: r.full_name, private: r.private }));
+          const all = await this.allRepos(m.account);
+          const q = String(m.query ?? "").trim().toLowerCase();
+          const items = (q ? all.filter(r => r.full_name.toLowerCase().includes(q)) : all).slice(0, 30);
           return this.post({ type: "repoResults", account: m.account, query: m.query, items });
         }
 
@@ -101,12 +121,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           return void this.pushState();
         }
 
-        case "deleteRepo": {
-          const ok = await vscode.window.showWarningMessage(`Remove ${m.fullName}?`, { modal: true }, "Remove");
-          if (ok !== "Remove") return;
-          const r = this.repos(); r[m.account] = (r[m.account] ?? []).filter((x: string) => x !== m.fullName);
-          await this.saveRepos(r);
-          return void this.pushState();
+        case "repoMenu": {
+          const pick = await vscode.window.showQuickPick(["Delete repository"], { title: m.fullName, placeHolder: "Repository" });
+          if (pick === "Delete repository") {
+            const r = this.repos(); r[m.account] = (r[m.account] ?? []).filter((x: string) => x !== m.fullName);
+            await this.saveRepos(r);
+            return void this.pushState();
+          }
+          return;
         }
 
         case "loadPRs": {
@@ -168,7 +190,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   .signin{ margin:14px; display:block; width:calc(100% - 28px); padding:7px;
     background:var(--vscode-button-background); color:var(--vscode-button-foreground); border:0; border-radius:3px; cursor:pointer; }
 </style></head><body>
-<div class="toolbar"><button id="addAcct" title="Add account">+ account</button><button id="refresh" title="Refresh">⟳</button></div>
 <div id="tree"></div>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
@@ -245,8 +266,7 @@ function paintDrop() {
 }
 function choose(account, fullName){ adding=null; post({type:'addRepo', account, fullName}); open.add(account); }
 
-document.getElementById('addAcct').onclick = () => post({type:'addAccount'});
-document.getElementById('refresh').onclick = () => { for(const k in prCache) delete prCache[k]; post({type:'ready'}); };
+/* +account and refresh are native view-title buttons (code-anatomy.addAccount / .refresh) */
 
 document.getElementById('tree').addEventListener('click', (e) => {
   const act = e.target.closest('.act');
@@ -257,8 +277,8 @@ document.getElementById('tree').addEventListener('click', (e) => {
   if (act) {
     const a = act.getAttribute('data-a');
     if (a==='addRepo'){ adding = (adding===acct?null:acct); open.add(acct); render(); wireAddBox(acct); }
-    else if (a==='acctMenu'){ post({type:'logout', account:acct}); }
-    else if (a==='repoMenu'){ post({type:'deleteRepo', account:acct, fullName:full}); }
+    else if (a==='acctMenu'){ post({type:'acctMenu', account:acct}); }
+    else if (a==='repoMenu'){ post({type:'repoMenu', account:acct, fullName:full}); }
     else if (a==='gen'){ post({type:'generateReview', account:acct, fullName:full, number:Number(num)}); }
     return;
   }
@@ -272,8 +292,10 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type==='state'){ S = { accounts:m.accounts, repos:m.repos, reviewed:m.reviewed }; render(); if(adding) wireAddBox(adding); }
   else if (m.type==='prs'){ prCache[m.fullName]=m.prs; render(); }
+  else if (m.type==='openAdd'){ adding=m.account; open.add(m.account); render(); wireAddBox(m.account); }
   else if (m.type==='repoResults'){ if(adding===m.account){ dropItems=m.items; dropSel=0; paintDrop(); } }
   else if (m.type==='reviewed'){ for(const f in prCache){ (prCache[f]||[]).forEach(p=>{ if(f+'#'+p.number===m.key) p.reviewed=true; }); } render(); }
+  else if (m.type==='refresh'){ for(const k in prCache) delete prCache[k]; render(); [...open].forEach(k=>{ const p=k.split('/'); if(p.length>=3) post({type:'loadPRs', account:p[0], fullName:p.slice(1).join('/')}); }); }
   else if (m.type==='error'){ if(m.for==='loadPRs'&&m.fullName){ prCache[m.fullName]=[]; render(); } }
 });
 post({type:'ready'});
