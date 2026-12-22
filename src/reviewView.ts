@@ -161,21 +161,45 @@ export function registerReviewCommands(ctx: vscode.ExtensionContext, provider: R
   });
 
   reg("code-anatomy.addRepo", async () => {
-    const input = await vscode.window.showInputBox({
-      prompt: "Add repository", placeHolder: "owner/repo",
-      validateInput: v => /^[^/\s]+\/[^/\s]+$/.test(v.trim()) ? null : "Use owner/repo",
-    });
-    if (!input) return;
-    const [owner, repo] = input.trim().split("/") as [string, string];
-    try {
-      await api(`repos/${owner}/${repo}`); // validates + triggers sign-in
-    } catch (e) {
-      void vscode.window.showErrorMessage(`Cannot access ${owner}/${repo}: ${msg(e)}`);
-      return;
+    interface GhRepo { full_name: string; private: boolean }
+    const existing = new Set(getRepos(ctx).map(slug));
+    const picked = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: "Code Anatomy: loading repositories…" },
+      async (): Promise<vscode.QuickPickItem | undefined> => {
+        let repos: GhRepo[];
+        try {
+          repos = await api<GhRepo[]>("user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member");
+        } catch (e) {
+          void vscode.window.showErrorMessage(`Load repositories failed: ${msg(e)}`);
+          return undefined;
+        }
+        const items: vscode.QuickPickItem[] = repos
+          .filter(r => !existing.has(r.full_name))
+          .map(r => ({ label: r.full_name, description: r.private ? "private" : "public" }));
+        items.push({ label: "$(edit) Enter owner/repo manually…", alwaysShow: true });
+        return vscode.window.showQuickPick(items, {
+          title: "Add repository", placeHolder: "Pick a repository (type to filter)", matchOnDescription: true,
+        });
+      });
+    if (!picked) return;
+
+    let full = picked.label;
+    if (full.startsWith("$(edit)")) {
+      const input = await vscode.window.showInputBox({
+        prompt: "Add repository", placeHolder: "owner/repo",
+        validateInput: v => /^[^/\s]+\/[^/\s]+$/.test(v.trim()) ? null : "Use owner/repo",
+      });
+      if (!input) return;
+      full = input.trim();
+      const [o, r] = full.split("/") as [string, string];
+      try { await api(`repos/${o}/${r}`); }
+      catch (e) { void vscode.window.showErrorMessage(`Cannot access ${full}: ${msg(e)}`); return; }
     }
-    const repos = getRepos(ctx);
-    if (!repos.some(r => r.owner === owner && r.repo === repo)) {
-      await setRepos(ctx, [...repos, { owner, repo }]);
+
+    const [owner, repo] = full.split("/") as [string, string];
+    const list = getRepos(ctx);
+    if (!list.some(r => r.owner === owner && r.repo === repo)) {
+      await setRepos(ctx, [...list, { owner, repo }]);
       provider.refresh();
     }
   });
