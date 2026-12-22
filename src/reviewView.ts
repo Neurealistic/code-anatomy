@@ -123,12 +123,15 @@ export class ReviewProvider implements vscode.TreeDataProvider<Node> {
   }
 
   async updateIdentity(view: vscode.TreeView<Node>) {
+    let signedIn = false;
     try {
       const me = await api<{ login: string }>("user", false);
       view.description = `signed in as ${me.login}`;
+      signedIn = true;
     } catch {
-      view.description = "sign in to GitHub";
+      view.description = undefined;
     }
+    await vscode.commands.executeCommand("setContext", "codeAnatomy.signedIn", signedIn);
   }
 }
 

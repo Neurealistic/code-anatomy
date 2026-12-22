@@ -40,7 +40,13 @@
     "viewsWelcome": [
       {
         "view": "codeAnatomy.repos",
-        "contents": "No repositories yet.\n[Add repository](command:code-anatomy.addRepo)\n[Sign in to GitHub](command:code-anatomy.signIn)"
+        "when": "codeAnatomy.signedIn",
+        "contents": "No repositories yet.\n[Add repository](command:code-anatomy.addRepo)"
+      },
+      {
+        "view": "codeAnatomy.repos",
+        "when": "!codeAnatomy.signedIn",
+        "contents": "Sign in to GitHub to list your repositories.\n[Sign in to GitHub](command:code-anatomy.signIn)"
       }
     ],
     "commands": [

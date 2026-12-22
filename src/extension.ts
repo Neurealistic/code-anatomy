@@ -25,6 +25,11 @@ export function activate(context: vscode.ExtensionContext): void {
     view,
     vscode.workspace.registerTextDocumentContentProvider(DiffContentProvider.scheme, new DiffContentProvider()),
   );
+  context.subscriptions.push(
+    vscode.authentication.onDidChangeSessions(e => {
+      if (e.provider.id === "github") void provider.updateIdentity(view);
+    }),
+  );
   void provider.updateIdentity(view);
   registerReviewCommands(context, provider, view);
 }
