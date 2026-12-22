@@ -96,16 +96,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
         case "addAccount": return void this.addAccount();
 
-        case "acctMenu": {
-          const pick = await vscode.window.showQuickPick(["Add repository", "Sign out / remove account"],
-            { title: m.account, placeHolder: "Account" });
-          if (pick === "Add repository") return this.post({ type: "openAdd", account: m.account });
-          if (pick === "Sign out / remove account") {
-            const r = this.repos(); delete r[m.account]; await this.saveRepos(r);
-            void vscode.window.showInformationMessage(`Removed ${m.account}. Full GitHub sign-out is in VS Code's Accounts menu (bottom-left).`);
-            return void this.pushState();
-          }
-          return;
+        case "logout": {
+          const r = this.repos(); delete r[m.account]; await this.saveRepos(r);
+          void vscode.window.showInformationMessage(`Removed ${m.account}. Full GitHub sign-out is in VS Code's Accounts menu (bottom-left).`);
+          return void this.pushState();
         }
 
         case "searchRepos": {
@@ -121,14 +115,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           return void this.pushState();
         }
 
-        case "repoMenu": {
-          const pick = await vscode.window.showQuickPick(["Delete repository"], { title: m.fullName, placeHolder: "Repository" });
-          if (pick === "Delete repository") {
-            const r = this.repos(); r[m.account] = (r[m.account] ?? []).filter((x: string) => x !== m.fullName);
-            await this.saveRepos(r);
-            return void this.pushState();
-          }
-          return;
+        case "deleteRepo": {
+          const r = this.repos(); r[m.account] = (r[m.account] ?? []).filter((x: string) => x !== m.fullName);
+          await this.saveRepos(r);
+          return void this.pushState();
         }
 
         case "loadPRs": {
@@ -189,6 +179,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   .toolbar button:hover{ opacity:1; }
   .signin{ margin:14px; display:block; width:calc(100% - 28px); padding:7px;
     background:var(--vscode-button-background); color:var(--vscode-button-foreground); border:0; border-radius:3px; cursor:pointer; }
+  .ctxmenu{ position:fixed; z-index:50; min-width:150px; padding:3px 0; border-radius:4px;
+    background:var(--vscode-menu-background,var(--vscode-editor-background)); color:var(--vscode-menu-foreground,inherit);
+    border:1px solid var(--vscode-menu-border,var(--vscode-panel-border)); box-shadow:0 2px 10px #0007; }
+  .ctxmenu .mi{ padding:5px 12px; cursor:pointer; white-space:nowrap; }
+  .ctxmenu .mi:hover{ background:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground));
+    color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground)); }
 </style></head><body>
 <div id="tree"></div>
 <script nonce="${nonce}">
@@ -265,6 +261,18 @@ function paintDrop() {
   d.querySelectorAll('li[data-full]').forEach(li => li.onclick = () => choose(adding, li.getAttribute('data-full')));
 }
 function choose(account, fullName){ adding=null; post({type:'addRepo', account, fullName}); open.add(account); }
+function openAddLocal(account){ adding=account; open.add(account); render(); wireAddBox(account); }
+function closeMenu(){ const el=document.getElementById('ctxmenu'); if(el) el.remove(); document.removeEventListener('click', closeMenu, true); }
+function openMenu(anchorEl, items){
+  closeMenu();
+  const r = anchorEl.getBoundingClientRect();
+  const el = document.createElement('div'); el.id='ctxmenu'; el.className='ctxmenu';
+  el.innerHTML = items.map((it,i)=>'<div class="mi" data-i="'+i+'">'+esc(it.label)+'</div>').join('');
+  el.style.top=(r.bottom+2)+'px'; el.style.left=Math.max(4,r.right-158)+'px';
+  document.body.appendChild(el);
+  el.querySelectorAll('.mi').forEach(mi=>mi.addEventListener('click', ev=>{ ev.stopPropagation(); const it=items[+mi.getAttribute('data-i')]; closeMenu(); it.fn(); }));
+  setTimeout(()=>document.addEventListener('click', closeMenu, true), 0);
+}
 
 /* +account and refresh are native view-title buttons (code-anatomy.addAccount / .refresh) */
 
@@ -277,8 +285,11 @@ document.getElementById('tree').addEventListener('click', (e) => {
   if (act) {
     const a = act.getAttribute('data-a');
     if (a==='addRepo'){ adding = (adding===acct?null:acct); open.add(acct); render(); wireAddBox(acct); }
-    else if (a==='acctMenu'){ post({type:'acctMenu', account:acct}); }
-    else if (a==='repoMenu'){ post({type:'repoMenu', account:acct, fullName:full}); }
+    else if (a==='acctMenu'){ openMenu(act, [
+        {label:'Add repository', fn:()=>openAddLocal(acct)},
+        {label:'Sign out / remove account', fn:()=>post({type:'logout', account:acct})}]); }
+    else if (a==='repoMenu'){ openMenu(act, [
+        {label:'Delete repository', fn:()=>post({type:'deleteRepo', account:acct, fullName:full})}]); }
     else if (a==='gen'){ post({type:'generateReview', account:acct, fullName:full, number:Number(num)}); }
     return;
   }
