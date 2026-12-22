@@ -1,5 +1,5 @@
 {
-  "name": "@neurealistic/code-anatomy",
+  "name": "code-anatomy",
   "version": "0.0.0",
   "description": "Visualize code and code changes",
   "displayName": "Code Anatomy",
@@ -20,18 +20,43 @@
   },
   "activationEvents": [],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeAnatomy",
+          "title": "Code Anatomy",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeAnatomy": [
+        {
+          "id": "codeAnatomy.repos",
+          "name": "Repositories"
+        }
+      ]
+    },
     "commands": [
-      {
-        "command": "code-anatomy.open",
-        "title": "Open Panel",
-        "category": "Code Anatomy"
-      },
-      {
-        "command": "code-anatomy.getLayout",
-        "title": "Log Editor Layout",
-        "category": "Code Anatomy"
-      }
-    ]
+      { "command": "code-anatomy.open", "title": "Open Panel", "category": "Code Anatomy" },
+      { "command": "code-anatomy.getLayout", "title": "Log Editor Layout", "category": "Code Anatomy" },
+      { "command": "code-anatomy.addRepo", "title": "Add Repository", "category": "Code Anatomy", "icon": "$(add)" },
+      { "command": "code-anatomy.refresh", "title": "Refresh", "category": "Code Anatomy", "icon": "$(refresh)" },
+      { "command": "code-anatomy.removeRepo", "title": "Remove Repository", "category": "Code Anatomy", "icon": "$(trash)" },
+      { "command": "code-anatomy.generateReview", "title": "Generate Review", "category": "Code Anatomy", "icon": "$(sparkle)" },
+      { "command": "code-anatomy.openFileDiff", "title": "Open File Diff", "category": "Code Anatomy" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "code-anatomy.addRepo", "when": "view == codeAnatomy.repos", "group": "navigation@1" },
+        { "command": "code-anatomy.refresh", "when": "view == codeAnatomy.repos", "group": "navigation@2" }
+      ],
+      "view/item/context": [
+        { "command": "code-anatomy.removeRepo", "when": "view == codeAnatomy.repos && viewItem == repo", "group": "inline" },
+        { "command": "code-anatomy.generateReview", "when": "view == codeAnatomy.repos && viewItem == pr-unreviewed", "group": "inline" },
+        { "command": "code-anatomy.generateReview", "when": "view == codeAnatomy.repos && viewItem == pr-reviewed", "group": "inline" }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",
