@@ -37,9 +37,16 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "codeAnatomy.repos",
+        "contents": "No repositories yet.\n[Add repository](command:code-anatomy.addRepo)\n[Sign in to GitHub](command:code-anatomy.signIn)"
+      }
+    ],
     "commands": [
       { "command": "code-anatomy.open", "title": "Open Panel", "category": "Code Anatomy" },
       { "command": "code-anatomy.getLayout", "title": "Log Editor Layout", "category": "Code Anatomy" },
+      { "command": "code-anatomy.signIn", "title": "Sign in to GitHub", "category": "Code Anatomy", "icon": "$(sign-in)" },
       { "command": "code-anatomy.addRepo", "title": "Add Repository", "category": "Code Anatomy", "icon": "$(add)" },
       { "command": "code-anatomy.refresh", "title": "Refresh", "category": "Code Anatomy", "icon": "$(refresh)" },
       { "command": "code-anatomy.removeRepo", "title": "Remove Repository", "category": "Code Anatomy", "icon": "$(trash)" },

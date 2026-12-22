@@ -26,7 +26,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.registerTextDocumentContentProvider(DiffContentProvider.scheme, new DiffContentProvider()),
   );
   void provider.updateIdentity(view);
-  registerReviewCommands(context, provider);
+  registerReviewCommands(context, provider, view);
 }
 
 export function deactivate(): void {}

@@ -1,47 +1,54 @@
 import * as vscode from "vscode";
 import * as path from "node:path";
-import * as fs from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { AnatomyPanel } from "./panel";
-
-const pexec = promisify(execFile);
 
 export interface Repo { owner: string; repo: string }
 
 const REPOS_KEY = "codeAnatomy.repos";
 const REVIEWED_KEY = "codeAnatomy.reviewed";
+const SCOPES = ["repo"];
 
 const slug = (r: Repo) => `${r.owner}/${r.repo}`;
 const prKey = (r: Repo, n: number) => `${slug(r)}#${n}`;
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "error";
+const msg = (e: unknown) => ((e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "error");
+
+// ── GitHub auth (VS Code built-in OAuth) + REST ───────────────────
+async function getToken(interactive: boolean): Promise<string | undefined> {
+  const s = await vscode.authentication.getSession("github", SCOPES, { createIfNone: interactive, silent: !interactive });
+  return s?.accessToken;
+}
+async function api<T>(pathAndQuery: string, interactive = true): Promise<T> {
+  const token = await getToken(interactive);
+  if (!token) throw new Error("Not signed in to GitHub");
+  const res = await fetch(`https://api.github.com/${pathAndQuery}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status} ${res.statusText}`);
+  return (await res.json()) as T;
+}
+async function fileAtRef(owner: string, repo: string, filePath: string, ref: string): Promise<string> {
+  try {
+    const r = await api<{ content?: string; encoding?: string }>(
+      `repos/${owner}/${repo}/contents/${filePath}?ref=${encodeURIComponent(ref)}`);
+    return r.content && r.encoding === "base64" ? Buffer.from(r.content, "base64").toString("utf8") : "";
+  } catch {
+    return ""; // absent at this ref (added / deleted) → empty side
+  }
+}
 
 // ── persisted state ───────────────────────────────────────────────
-function getRepos(ctx: vscode.ExtensionContext): Repo[] {
-  return ctx.globalState.get<Repo[]>(REPOS_KEY, []);
-}
-function setRepos(ctx: vscode.ExtensionContext, r: Repo[]) {
-  return ctx.globalState.update(REPOS_KEY, r);
-}
-function reviewed(ctx: vscode.ExtensionContext): Set<string> {
-  return new Set(ctx.globalState.get<string[]>(REVIEWED_KEY, []));
-}
-function setReviewed(ctx: vscode.ExtensionContext, s: Set<string>) {
-  return ctx.globalState.update(REVIEWED_KEY, [...s]);
-}
+const getRepos = (ctx: vscode.ExtensionContext) => ctx.globalState.get<Repo[]>(REPOS_KEY, []);
+const setRepos = (ctx: vscode.ExtensionContext, r: Repo[]) => ctx.globalState.update(REPOS_KEY, r);
+const reviewed = (ctx: vscode.ExtensionContext) => new Set(ctx.globalState.get<string[]>(REVIEWED_KEY, []));
+const setReviewed = (ctx: vscode.ExtensionContext, s: Set<string>) => ctx.globalState.update(REVIEWED_KEY, [...s]);
 
-// ── gh CLI ────────────────────────────────────────────────────────
-async function gh(args: string[], cwd?: string): Promise<string> {
-  const { stdout } = await pexec("gh", args, { cwd, maxBuffer: 16 * 1024 * 1024 });
-  return stdout.trim();
-}
-async function ghJson<T>(args: string[]): Promise<T> {
-  return JSON.parse(await gh(args)) as T;
-}
-
-interface PR { number: number; title: string; headRefName: string; url: string }
-interface PRFile { path: string; additions: number; deletions: number }
+interface PR { number: number; title: string; head: { ref: string } }
+interface PRFull { base: { ref: string }; head: { ref: string } }
+interface PRFile { filename: string }
 
 // ── tree nodes ────────────────────────────────────────────────────
 class RepoNode extends vscode.TreeItem {
@@ -54,7 +61,7 @@ class RepoNode extends vscode.TreeItem {
 class PrNode extends vscode.TreeItem {
   constructor(public readonly repo: Repo, public readonly pr: PR, isReviewed: boolean) {
     super(`#${pr.number} ${pr.title}`, vscode.TreeItemCollapsibleState.Collapsed);
-    this.description = pr.headRefName;
+    this.description = pr.head.ref;
     this.contextValue = isReviewed ? "pr-reviewed" : "pr-unreviewed";
     this.iconPath = new vscode.ThemeIcon(isReviewed ? "pass-filled" : "git-pull-request");
     this.tooltip = isReviewed ? "Review generated" : "No review yet — Generate review";
@@ -72,10 +79,7 @@ class FileNode extends vscode.TreeItem {
   }
 }
 class MsgNode extends vscode.TreeItem {
-  constructor(label: string, icon = "info") {
-    super(label);
-    this.iconPath = new vscode.ThemeIcon(icon);
-  }
+  constructor(label: string, icon = "info") { super(label); this.iconPath = new vscode.ThemeIcon(icon); }
 }
 type Node = RepoNode | PrNode | FileNode | MsgNode;
 
@@ -90,8 +94,8 @@ export class ReviewProvider implements vscode.TreeDataProvider<Node> {
 
   async getChildren(n?: Node): Promise<Node[]> {
     if (!n) {
-      const repos = getRepos(this.ctx);
-      return repos.length ? repos.map(r => new RepoNode(r)) : [new MsgNode("No repositories — click + to add", "add")];
+      // empty → the view's welcome content (package.json viewsWelcome) shows instead
+      return getRepos(this.ctx).map(r => new RepoNode(r));
     }
     if (n instanceof RepoNode) return this.prs(n.repo);
     if (n instanceof PrNode) return this.files(n.repo, n.pr.number);
@@ -100,67 +104,61 @@ export class ReviewProvider implements vscode.TreeDataProvider<Node> {
 
   private async prs(repo: Repo): Promise<Node[]> {
     try {
-      const prs = await ghJson<PR[]>(["pr", "list", "--repo", slug(repo), "--state", "open",
-        "--json", "number,title,headRefName,url", "--limit", "30"]);
+      const prs = await api<PR[]>(`repos/${slug(repo)}/pulls?state=open&per_page=30`);
       if (!prs.length) return [new MsgNode("No open PRs")];
       const rv = reviewed(this.ctx);
       return prs.map(p => new PrNode(repo, p, rv.has(prKey(repo, p.number))));
     } catch (e) {
-      return [new MsgNode(`gh failed: ${msg(e)}`, "warning")];
+      return [new MsgNode(msg(e), "warning")];
     }
   }
 
   private async files(repo: Repo, num: number): Promise<Node[]> {
     try {
-      const r = await ghJson<{ files: PRFile[] }>(["pr", "view", String(num), "--repo", slug(repo), "--json", "files"]);
-      const files = r.files ?? [];
-      return files.length ? files.map(f => new FileNode(repo, num, f.path)) : [new MsgNode("No files")];
+      const files = await api<PRFile[]>(`repos/${slug(repo)}/pulls/${num}/files?per_page=100`);
+      return files.length ? files.map(f => new FileNode(repo, num, f.filename)) : [new MsgNode("No files")];
     } catch (e) {
-      return [new MsgNode(`gh failed: ${msg(e)}`, "warning")];
+      return [new MsgNode(msg(e), "warning")];
     }
   }
 
   async updateIdentity(view: vscode.TreeView<Node>) {
-    try { view.description = `signed in as ${await gh(["api", "user", "--jq", ".login"])}`; }
-    catch { view.description = "gh not signed in"; }
-  }
-}
-
-// ── whole-file diff for a PR (base vs head), via a virtual content provider ──
-export class DiffContentProvider implements vscode.TextDocumentContentProvider {
-  static readonly scheme = "code-anatomy";
-  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
-    // uri = code-anatomy://<owner>/<repo>/<ref>/<path...>
-    const [owner, repo, ref, ...rest] = uri.path.replace(/^\//, "").split("/");
-    const filePath = rest.join("/");
     try {
-      const b64 = await gh(["api", `repos/${owner}/${repo}/contents/${filePath}?ref=${ref}`, "--jq", ".content"]);
-      return Buffer.from(b64.replace(/\n/g, ""), "base64").toString("utf8");
+      const me = await api<{ login: string }>("user", false);
+      view.description = `signed in as ${me.login}`;
     } catch {
-      return ""; // file absent at this ref (added / deleted) → empty side
+      view.description = "sign in to GitHub";
     }
   }
 }
-function diffUri(repo: Repo, ref: string, filePath: string): vscode.Uri {
-  return vscode.Uri.parse(`${DiffContentProvider.scheme}://${repo.owner}/${repo.repo}/${ref}/${filePath}`);
-}
 
-// ── review generation: pull the PR branch into a cache checkout ──────
-async function ensureCheckout(ctx: vscode.ExtensionContext, repo: Repo, num: number): Promise<string> {
-  const base = path.join(ctx.globalStorageUri.fsPath, "repos", `${repo.owner}-${repo.repo}`);
-  if (!fs.existsSync(path.join(base, ".git"))) {
-    await mkdir(path.dirname(base), { recursive: true });
-    await gh(["repo", "clone", slug(repo), base, "--", "--depth", "50"]);
+// ── whole-file diff (base ↔ head), via a virtual content provider ──
+export class DiffContentProvider implements vscode.TextDocumentContentProvider {
+  static readonly scheme = "code-anatomy";
+  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    const q = new URLSearchParams(uri.query);
+    const owner = q.get("o") ?? "", repo = q.get("r") ?? "", ref = q.get("ref") ?? "";
+    return fileAtRef(owner, repo, uri.path.replace(/^\//, ""), ref);
   }
-  await gh(["pr", "checkout", String(num), "--repo", slug(repo)], base);
-  return base;
+}
+function diffUri(repo: Repo, ref: string, filePath: string): vscode.Uri {
+  return vscode.Uri.from({
+    scheme: DiffContentProvider.scheme,
+    path: "/" + filePath,
+    query: `o=${repo.owner}&r=${repo.repo}&ref=${encodeURIComponent(ref)}`,
+  });
 }
 
 // ── command wiring ────────────────────────────────────────────────
-export function registerReviewCommands(ctx: vscode.ExtensionContext, provider: ReviewProvider) {
+export function registerReviewCommands(ctx: vscode.ExtensionContext, provider: ReviewProvider, view: vscode.TreeView<unknown>) {
   const reg = (id: string, fn: (...a: any[]) => any) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   reg("code-anatomy.refresh", () => provider.refresh());
+
+  reg("code-anatomy.signIn", async () => {
+    try { await getToken(true); await provider.updateIdentity(view as vscode.TreeView<never>); provider.refresh(); }
+    catch (e) { void vscode.window.showErrorMessage(`GitHub sign-in failed: ${msg(e)}`); }
+  });
 
   reg("code-anatomy.addRepo", async () => {
     const input = await vscode.window.showInputBox({
@@ -169,6 +167,12 @@ export function registerReviewCommands(ctx: vscode.ExtensionContext, provider: R
     });
     if (!input) return;
     const [owner, repo] = input.trim().split("/") as [string, string];
+    try {
+      await api(`repos/${owner}/${repo}`); // validates + triggers sign-in
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Cannot access ${owner}/${repo}: ${msg(e)}`);
+      return;
+    }
     const repos = getRepos(ctx);
     if (!repos.some(r => r.owner === owner && r.repo === repo)) {
       await setRepos(ctx, [...repos, { owner, repo }]);
@@ -185,32 +189,22 @@ export function registerReviewCommands(ctx: vscode.ExtensionContext, provider: R
   reg("code-anatomy.generateReview", async (node: PrNode) => {
     if (!node?.pr) return;
     const { repo, pr } = node;
-    await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Code Anatomy: pulling #${pr.number}…` },
-      async () => {
-        try {
-          const dir = await ensureCheckout(ctx, repo, pr.number);
-          const s = reviewed(ctx); s.add(prKey(repo, pr.number)); await setReviewed(ctx, s);
-          provider.refresh();
-          AnatomyPanel.show(ctx.extensionUri).renderGraph({
-            note: "review stub — graph build is the next milestone",
-            repo: slug(repo), pr: pr.number, branch: pr.headRefName, checkout: dir,
-          });
-          void vscode.window.showInformationMessage(`Pulled ${slug(repo)} #${pr.number} → ${dir}`);
-        } catch (e) {
-          void vscode.window.showErrorMessage(`Generate review failed: ${msg(e)}`);
-        }
-      });
+    const s = reviewed(ctx); s.add(prKey(repo, pr.number)); await setReviewed(ctx, s);
+    provider.refresh();
+    AnatomyPanel.show(ctx.extensionUri).renderGraph({
+      note: "review stub — the graph build is the next milestone (will fetch the PR's files then)",
+      repo: slug(repo), pr: pr.number, branch: pr.head.ref,
+    });
+    void vscode.window.showInformationMessage(`Marked ${slug(repo)} #${pr.number} for review.`);
   });
 
   reg("code-anatomy.openFileDiff", async (repo: Repo, prNumber: number, filePath: string) => {
     try {
-      const refs = await ghJson<{ baseRefName: string; headRefName: string }>(
-        ["pr", "view", String(prNumber), "--repo", slug(repo), "--json", "baseRefName,headRefName"]);
+      const d = await api<PRFull>(`repos/${slug(repo)}/pulls/${prNumber}`);
       await vscode.commands.executeCommand("vscode.diff",
-        diffUri(repo, refs.baseRefName, filePath),
-        diffUri(repo, refs.headRefName, filePath),
-        `${path.basename(filePath)} (#${prNumber}: ${refs.baseRefName} ↔ ${refs.headRefName})`);
+        diffUri(repo, d.base.ref, filePath),
+        diffUri(repo, d.head.ref, filePath),
+        `${path.basename(filePath)} (#${prNumber}: ${d.base.ref} ↔ ${d.head.ref})`);
     } catch (e) {
       void vscode.window.showErrorMessage(`Open diff failed: ${msg(e)}`);
     }
