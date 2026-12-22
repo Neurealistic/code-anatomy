@@ -33,43 +33,15 @@
       "codeAnatomy": [
         {
           "id": "codeAnatomy.repos",
-          "name": "Repositories"
+          "name": "Repositories",
+          "type": "webview"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "codeAnatomy.repos",
-        "when": "codeAnatomy.signedIn",
-        "contents": "No repositories yet.\n[Add repository](command:code-anatomy.addRepo)"
-      },
-      {
-        "view": "codeAnatomy.repos",
-        "when": "!codeAnatomy.signedIn",
-        "contents": "Sign in to GitHub to list your repositories.\n[Sign in to GitHub](command:code-anatomy.signIn)"
-      }
-    ],
     "commands": [
       { "command": "code-anatomy.open", "title": "Open Panel", "category": "Code Anatomy" },
-      { "command": "code-anatomy.getLayout", "title": "Log Editor Layout", "category": "Code Anatomy" },
-      { "command": "code-anatomy.signIn", "title": "Sign in to GitHub", "category": "Code Anatomy", "icon": "$(sign-in)" },
-      { "command": "code-anatomy.addRepo", "title": "Add Repository", "category": "Code Anatomy", "icon": "$(add)" },
-      { "command": "code-anatomy.refresh", "title": "Refresh", "category": "Code Anatomy", "icon": "$(refresh)" },
-      { "command": "code-anatomy.removeRepo", "title": "Remove Repository", "category": "Code Anatomy", "icon": "$(trash)" },
-      { "command": "code-anatomy.generateReview", "title": "Generate Review", "category": "Code Anatomy", "icon": "$(sparkle)" },
-      { "command": "code-anatomy.openFileDiff", "title": "Open File Diff", "category": "Code Anatomy" }
-    ],
-    "menus": {
-      "view/title": [
-        { "command": "code-anatomy.addRepo", "when": "view == codeAnatomy.repos", "group": "navigation@1" },
-        { "command": "code-anatomy.refresh", "when": "view == codeAnatomy.repos", "group": "navigation@2" }
-      ],
-      "view/item/context": [
-        { "command": "code-anatomy.removeRepo", "when": "view == codeAnatomy.repos && viewItem == repo", "group": "inline" },
-        { "command": "code-anatomy.generateReview", "when": "view == codeAnatomy.repos && viewItem == pr-unreviewed", "group": "inline" },
-        { "command": "code-anatomy.generateReview", "when": "view == codeAnatomy.repos && viewItem == pr-reviewed", "group": "inline" }
-      ]
-    }
+      { "command": "code-anatomy.getLayout", "title": "Log Editor Layout", "category": "Code Anatomy" }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",
