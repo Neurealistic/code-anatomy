@@ -153,18 +153,20 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 <style>
   :root{ color-scheme: light dark; }
   body{ margin:0; font-family:var(--vscode-font-family); font-size:13px; color:var(--vscode-foreground); }
-  .row{ display:flex; align-items:center; gap:4px; padding:3px 6px; cursor:default; white-space:nowrap; }
+  .row{ display:flex; align-items:center; height:22px; padding:0 8px 0 0; cursor:pointer; white-space:nowrap; }
   .row:hover{ background:var(--vscode-list-hoverBackground); }
-  .row .tw{ width:14px; text-align:center; opacity:.8; cursor:pointer; flex:0 0 auto; }
-  .row .ic{ opacity:.85; flex:0 0 auto; }
-  .row .lb{ flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; }
-  .row .desc{ opacity:.55; font-size:11px; margin-left:6px; }
-  .row .act{ flex:0 0 auto; opacity:0; cursor:pointer; padding:0 4px; border:0; background:none; color:inherit; font-size:12px; }
-  .row:hover .act{ opacity:.8; }
-  .row .act:hover{ opacity:1; }
-  .lvl1{ padding-left:8px; } .lvl2{ padding-left:26px; } .lvl3{ padding-left:44px; }
-  .muted{ opacity:.6; padding:4px 10px; }
-  .badge{ font-size:10px; padding:0 5px; border-radius:8px; background:var(--vscode-badge-background); color:var(--vscode-badge-foreground); }
+  .tw{ width:16px; height:16px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; opacity:.7; transition:transform .1s; }
+  .tw.open{ transform:rotate(90deg); }
+  .tw svg,.ic svg,.act svg{ width:14px; height:14px; display:block; }
+  .ic{ width:18px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; opacity:.9; }
+  .ic.ok{ color:var(--vscode-gitDecoration-addedResourceForeground,#3fb950); opacity:1; }
+  .lb{ flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  .desc{ opacity:.5; font-size:11px; margin-left:8px; }
+  .act{ flex:0 0 auto; opacity:0; cursor:pointer; width:20px; height:20px; display:flex; align-items:center; justify-content:center; border:0; background:none; color:inherit; border-radius:4px; }
+  .row:hover .act{ opacity:.75; }
+  .act:hover{ opacity:1; background:var(--vscode-toolbar-hoverBackground,var(--vscode-list-hoverBackground)); }
+  .lvl1{ padding-left:4px; } .lvl2{ padding-left:22px; } .lvl3{ padding-left:40px; }
+  .muted{ opacity:.6; padding:4px 10px 4px 24px; font-size:12px; }
   .addbox{ padding:4px 8px 6px 26px; position:relative; }
   .addbox input{ width:100%; box-sizing:border-box; font:inherit; padding:4px 6px;
     background:var(--vscode-input-background); color:var(--vscode-input-foreground);
@@ -195,14 +197,24 @@ const prCache = {};                // fullName -> prs
 let adding = null;                 // account currently showing add-input
 const post = m => vscode.postMessage(m);
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const CHEV = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg>';
+const IC = {
+  person: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5" r="2.6"/><path d="M3 13c0-2.5 2.2-4 5-4s5 1.5 5 4z"/></svg>',
+  repo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4 2.5h8v9H5a1 1 0 0 1-1-1V2.5z"/><path d="M4 11.5A1.5 1.5 0 0 1 5.5 10H12"/></svg>',
+  pr: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 10.5V8a2 2 0 0 0-2-2H6.5M8 4.2L6.3 6 8 7.8"/></svg>',
+  check: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6.6 10.8L3.8 8l1-1 1.8 1.8L10.9 5l1 1z"/></svg>',
+};
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
+const SPARK = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.2l1.1 3.6L12.8 7 9.1 8.2 8 11.8 6.9 8.2 3.2 7z"/></svg>';
 
-function row(level, {tw, ic, label, desc, badge, acts}) {
+function row(level, {open, icon, iconOk, label, desc, acts, leaf}) {
   const a = (acts||[]).map(x=>'<button class="act" data-a="'+x.a+'" title="'+x.t+'">'+x.s+'</button>').join('');
-  return '<div class="row lvl'+level+'">'
-    + '<span class="tw">'+(tw||'')+'</span>'
-    + '<span class="ic">'+(ic||'')+'</span>'
+  const tw = leaf ? '<span class="tw"></span>' : '<span class="tw'+(open?' open':'')+'">'+CHEV+'</span>';
+  return '<div class="row lvl'+level+'">' + tw
+    + '<span class="ic'+(iconOk?' ok':'')+'">'+(icon||'')+'</span>'
     + '<span class="lb">'+esc(label)+(desc?'<span class="desc">'+esc(desc)+'</span>':'')+'</span>'
-    + (badge?'<span class="badge">'+esc(badge)+'</span>':'') + a + '</div>';
+    + a + '</div>';
 }
 
 function render() {
@@ -211,24 +223,24 @@ function render() {
   let h = '';
   for (const acc of S.accounts) {
     const aKey = acc.label, aOpen = open.has(aKey);
-    h += '<div data-row="acct" data-acct="'+esc(acc.label)+'">' + row(1, { tw: aOpen?'▾':'▸', ic:'👤', label: acc.label,
-      acts:[{a:'addRepo',t:'Add repository',s:'+'},{a:'acctMenu',t:'Account menu',s:'⋯'}] }) + '</div>';
+    h += '<div data-row="acct" data-acct="'+esc(acc.label)+'">' + row(1, { open: aOpen, icon: IC.person, label: acc.label,
+      acts:[{a:'addRepo',t:'Add repository',s:PLUS},{a:'acctMenu',t:'Account menu',s:DOTS}] }) + '</div>';
     if (adding === acc.label) h += addBox(acc.label);
     if (!aOpen) continue;
     const repos = S.repos[acc.label] || [];
     if (!repos.length) h += '<div class="muted lvl2">No repositories — click + on the account</div>';
     for (const full of repos) {
       const rKey = acc.label+'/'+full, rOpen = open.has(rKey);
-      h += '<div data-row="repo" data-acct="'+esc(acc.label)+'" data-full="'+esc(full)+'">' + row(2, { tw: rOpen?'▾':'▸', ic:'📁', label: full,
-        acts:[{a:'repoMenu',t:'Repository menu',s:'⋯'}] }) + '</div>';
+      h += '<div data-row="repo" data-acct="'+esc(acc.label)+'" data-full="'+esc(full)+'">' + row(2, { open: rOpen, icon: IC.repo, label: full,
+        acts:[{a:'repoMenu',t:'Repository menu',s:DOTS}] }) + '</div>';
       if (!rOpen) continue;
       const prs = prCache[full];
       if (!prs) { h += '<div class="muted lvl3">Loading PRs…</div>'; continue; }
       if (!prs.length) { h += '<div class="muted lvl3">No open PRs</div>'; continue; }
       for (const p of prs) {
         h += '<div data-row="pr" data-acct="'+esc(acc.label)+'" data-full="'+esc(full)+'" data-num="'+p.number+'">' + row(3, {
-          ic: p.reviewed?'✅':'🔀', label: '#'+p.number+' '+p.title, desc: p.ref,
-          badge: p.reviewed?'reviewed':'', acts: p.reviewed?[]:[{a:'gen',t:'Generate review',s:'✨'}] }) + '</div>';
+          leaf:true, icon: p.reviewed?IC.check:IC.pr, iconOk: p.reviewed, label: '#'+p.number+' '+p.title, desc: p.ref,
+          acts: p.reviewed?[]:[{a:'gen',t:'Generate review',s:SPARK}] }) + '</div>';
       }
     }
   }
