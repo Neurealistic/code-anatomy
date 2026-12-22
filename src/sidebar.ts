@@ -157,12 +157,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   .row:hover{ background:var(--vscode-list-hoverBackground); }
   .tw{ width:16px; height:16px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; opacity:.7; transition:transform .1s; }
   .tw.open{ transform:rotate(90deg); }
-  .tw svg,.ic svg,.act svg{ width:14px; height:14px; display:block; }
+  .tw svg,.ic svg{ width:14px; height:14px; display:block; }
+  .act svg{ width:16px; height:16px; display:block; }
   .ic{ width:18px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; opacity:.9; }
   .ic.ok{ color:var(--vscode-gitDecoration-addedResourceForeground,#3fb950); opacity:1; }
   .lb{ flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
   .desc{ opacity:.5; font-size:11px; margin-left:8px; }
-  .act{ flex:0 0 auto; opacity:0; cursor:pointer; width:20px; height:20px; display:flex; align-items:center; justify-content:center; border:0; background:none; color:inherit; border-radius:4px; }
+  .act{ flex:0 0 auto; opacity:0; cursor:pointer; width:24px; height:24px; display:flex; align-items:center; justify-content:center; border:0; background:none; color:inherit; border-radius:5px; }
   .row:hover .act{ opacity:.75; }
   .act:hover{ opacity:1; background:var(--vscode-toolbar-hoverBackground,var(--vscode-list-hoverBackground)); }
   .lvl1{ padding-left:4px; } .lvl2{ padding-left:22px; } .lvl3{ padding-left:40px; }
@@ -204,8 +205,8 @@ const IC = {
   pr: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 10.5V8a2 2 0 0 0-2-2H6.5M8 4.2L6.3 6 8 7.8"/></svg>',
   check: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6.6 10.8L3.8 8l1-1 1.8 1.8L10.9 5l1 1z"/></svg>',
 };
-const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>';
-const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>';
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>';
+const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>';
 const SPARK = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.2l1.1 3.6L12.8 7 9.1 8.2 8 11.8 6.9 8.2 3.2 7z"/></svg>';
 
 function row(level, {open, icon, iconOk, label, desc, acts, leaf}) {

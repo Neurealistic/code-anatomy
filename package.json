@@ -33,7 +33,7 @@
       "codeAnatomy": [
         {
           "id": "codeAnatomy.repos",
-          "name": "Repositories",
+          "name": "Code Anatomy",
           "type": "webview"
         }
       ]
