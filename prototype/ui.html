@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Anatomy UI</title>
+<meta name="claude:search" content="An interactive prototype of the Code Anatomy visualizer: a left-to-right board of module columns (spec, steps, page) holding cards for code symbols or git-change hunks, linked by relationship lines. Toggle between code review and change review, set how many relationship layers show, type a short AI analysis on each card, and click a card to open its code. A node-graph / relationship map for reading a diff in context.">
+
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#30363d; --ink:#e6edf3; --muted:#8b949e;
+    --accent:#3b82f6; --add:#2ea043; --mod:#d29922; --rel:#54607044; --relhi:#8b949e;
+    color-scheme: dark;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app{ display:flex; flex-direction:column; height:100%; }
+
+  header{ display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1{ font-size:14px; margin:0; font-weight:650; }
+  header h1 small{ color:var(--muted); font-weight:400; }
+  .spacer{ flex:1; }
+  .seg{ display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button{ font:inherit; font-size:12px; padding:6px 12px; background:transparent; color:var(--muted);
+    border:0; cursor:pointer; }
+  .seg button.on{ background:var(--accent); color:#fff; }
+  .depth{ display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  .depth input{ width:52px; font:inherit; font-size:12px; padding:5px 7px; text-align:center;
+    background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; }
+
+  #stage{ flex:1; position:relative; overflow:auto; }
+  #board{ position:relative; display:flex; gap:64px; align-items:flex-start; padding:28px 32px 60px;
+    min-width:max-content; }
+  svg#links{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+
+  .col{ position:relative; z-index:1; width:260px; display:flex; flex-direction:column; gap:14px; }
+  .col-head{ font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
+    font-weight:700; padding-bottom:2px; }
+  .col-head span{ color:var(--line); }
+
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 11px;
+    cursor:pointer; transition:border-color .12s, transform .12s; }
+  .card:hover{ border-color:var(--accent); }
+  .card.dim{ opacity:.25; }
+  .card .kind{ font-size:9px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+    padding:1px 6px; border-radius:999px; display:inline-block; }
+  .k-fn{ background:#1f6feb33; color:#79c0ff; }
+  .k-cls{ background:#8957e533; color:#d2a8ff; }
+  .k-var{ background:#6e768166; color:#c9d1d9; }
+  .k-add{ background:#2ea04333; color:#7ee787; }
+  .k-mod{ background:#d2992233; color:#e3b341; }
+  .card h3{ font-size:13px; margin:6px 0 2px; font-weight:600; }
+  .card .loc{ font-size:11px; color:var(--muted); font-family: ui-monospace, monospace; }
+  .card .ai{ margin-top:8px; }
+  .card textarea{ width:100%; resize:none; font:inherit; font-size:11px; line-height:1.4;
+    background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px;
+    padding:6px 7px; min-height:40px; }
+  .card textarea::placeholder{ color:#56607a; }
+  .card textarea.empty{ border-color:#5a3a3a; }
+  .ai-foot{ display:flex; justify-content:space-between; font-size:9px; color:var(--muted); margin-top:3px; }
+  .req{ color:#f0883e; }
+
+  /* code drawer */
+  #drawer{ position:absolute; top:0; right:0; height:100%; width:min(560px,70%); background:var(--panel);
+    border-left:1px solid var(--line); transform:translateX(100%); transition:transform .18s ease;
+    z-index:5; display:flex; flex-direction:column; }
+  #drawer.open{ transform:translateX(0); box-shadow:-12px 0 30px #0008; }
+  .dw-head{ display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .dw-head .fname{ font-family: ui-monospace, monospace; font-size:12px; color:var(--ink); }
+  .dw-head .x{ margin-left:auto; cursor:pointer; color:var(--muted); border:0; background:transparent; font-size:16px; }
+  #drawer pre{ margin:0; padding:14px 16px; overflow:auto; font-family: ui-monospace, monospace;
+    font-size:12px; line-height:1.55; }
+  .ln{ display:block; }
+  .ln.add{ background:#2ea04322; } .ln.add::before{ content:"+ "; color:var(--add); }
+  .ln.del{ background:#f8514922; } .ln.del::before{ content:"- "; color:#f85149; }
+  .ln.ctx::before{ content:"  "; }
+  footer{ padding:6px 14px; border-top:1px solid var(--line); font-size:11px; color:var(--muted);
+    background:var(--panel); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Code Anatomy <small>— relationship view</small></h1>
+    <div class="seg" id="mode">
+      <button data-mode="code" class="on">Code (branch)</button>
+      <button data-mode="change">Changes (PR / diff)</button>
+    </div>
+    <div class="depth">relationship depth
+      <input id="depth" type="number" min="1" max="9" value="5" aria-label="relationship depth">
+    </div>
+    <div class="spacer"></div>
+    <div class="depth" style="opacity:.8">left → right = import direction</div>
+  </header>
+
+  <div id="stage">
+    <svg id="links"></svg>
+    <div id="board"></div>
+    <aside id="drawer">
+      <div class="dw-head"><span class="fname" id="dwName"></span>
+        <button class="x" id="dwClose">✕</button></div>
+      <pre id="dwCode"></pre>
+    </aside>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const COLS = [
+  { id:"spec",  label:"spec"  },
+  { id:"steps", label:"steps" },
+  { id:"page",  label:"page"  },
+];
+
+// kind -> css label class
+const K = { fn:"k-fn", cls:"k-cls", var:"k-var", add:"k-add", mod:"k-mod" };
+const KLABEL = { fn:"function", cls:"class", var:"variable", add:"added", mod:"modified" };
+
+const DATA = {
+  code: {
+    root:"s1",
+    nodes:[
+      {id:"s1", col:"spec",  kind:"fn",  title:"test: box count on upload", file:"tests/app/inbound/box-count-upload.ts", line:12,
+       ai:"Proves the %Small KPI shippers see on upload is correct.",
+       code:[["ctx","test('box count on upload', async ({ page }) => {"],["ctx","  await uploadShipments(10, 10);"],["ctx","  await verifyBoxCount(page, { smallPct: 50 });"],["ctx","});"]]},
+      {id:"t1", col:"steps", kind:"fn",  title:"uploadShipments", file:"steps/inbound.step.ts", line:40, ai:"",
+       code:[["ctx","async function uploadShipments(large, small) {"],["ctx","  await BoxCountPage.upload(large, small);"],["ctx","}"]]},
+      {id:"t2", col:"steps", kind:"fn",  title:"verifyBoxCount", file:"steps/inbound.step.ts", line:88,
+       ai:"Oracle: reads the Summary panel and asserts the exact %Small.",
+       code:[["ctx","async function verifyBoxCount(page, { smallPct }) {"],["ctx","  const got = await BoxCountPage.getSmallPercent(page);"],["ctx","  expect(got).toBe(smallPct);"],["ctx","}"]]},
+      {id:"p1", col:"page",  kind:"cls", title:"BoxCountPage", file:"src/pages/inbound/box-count.page.ts", line:5, ai:"",
+       code:[["ctx","export class BoxCountPage {"],["ctx","  static summary = '[data-testid=summary]';"],["ctx","  // …"],["ctx","}"]]},
+      {id:"p2", col:"page",  kind:"fn",  title:"getSmallPercent", file:"src/pages/inbound/box-count.page.ts", line:33, ai:"",
+       code:[["ctx","static async getSmallPercent(page) {"],["ctx","  const cell = page.locator(this.summary + ' .small-pct');"],["ctx","  return parseFloat(await cell.innerText());"],["ctx","}"]]},
+    ],
+    edges:[["s1","t1"],["s1","t2"],["t1","p1"],["t2","p2"],["t2","p1"],["p2","p1"]],
+  },
+  change: {
+    root:"cs1",
+    nodes:[
+      {id:"cs1", col:"spec",  kind:"add", title:"+ assert exact %Small cell", file:"tests/app/inbound/box-count-upload.ts", line:48,
+       ai:"Tightens the oracle so a wrong %Small now fails the gate.",
+       code:[["del","expect(got).toContain('50');"],["add","expect(got).toBe(50);"]]},
+      {id:"ct1", col:"steps", kind:"mod", title:"~ verifyBoxCount: toContain → toBe", file:"steps/inbound.step.ts", line:90, ai:"",
+       code:[["ctx","async function verifyBoxCount(page, { smallPct }) {"],["ctx","  const got = await BoxCountPage.getSmallPercent(page);"],["del","  expect(String(got)).toContain(String(smallPct));"],["add","  expect(got).toBe(smallPct);"],["ctx","}"]]},
+      {id:"cp1", col:"page",  kind:"add", title:"+ getSmallPercent()", file:"src/pages/inbound/box-count.page.ts", line:33,
+       ai:"New reader the tightened oracle depends on.",
+       code:[["add","static async getSmallPercent(page) {"],["add","  const cell = page.locator(this.summary + ' .small-pct');"],["add","  return parseFloat(await cell.innerText());"],["add","}"]]},
+    ],
+    edges:[["cs1","ct1"],["ct1","cp1"],["cs1","cp1"]],
+  },
+};
+
+let mode = "code";
+let depth = 5;
+const AI_MAX = 100;
+const $ = (s,r=document)=>r.querySelector(s);
+
+function dataset(){ return DATA[mode]; }
+
+function visibleIds(){
+  const d = dataset();
+  const adj = {}; d.nodes.forEach(n=>adj[n.id]=[]);
+  d.edges.forEach(([a,b])=>{ adj[a].push(b); adj[b].push(a); });
+  const dist = { [d.root]:0 }; const q=[d.root];
+  while(q.length){ const x=q.shift(); for(const y of adj[x]||[]) if(dist[y]===undefined){ dist[y]=dist[x]+1; q.push(y); } }
+  const vis = new Set();
+  d.nodes.forEach(n=>{ if((dist[n.id]??99) <= depth) vis.add(n.id); });
+  return vis;
+}
+
+function render(){
+  const d = dataset();
+  const vis = visibleIds();
+  const board = $("#board"); board.innerHTML="";
+  for(const col of COLS){
+    const colEl = document.createElement("div"); colEl.className="col";
+    const head = document.createElement("div"); head.className="col-head";
+    head.innerHTML = col.label + " <span>· module</span>"; colEl.appendChild(head);
+    const nodes = d.nodes.filter(n=>n.col===col.id)
+      .sort((a,b)=> a.file<b.file?-1 : a.file>b.file?1 : a.line-b.line);
+    for(const n of nodes){
+      const card = document.createElement("div");
+      card.className="card" + (vis.has(n.id)?"":" dim"); card.id="card-"+n.id;
+      const empty = !n.ai;
+      card.innerHTML =
+        `<span class="kind ${K[n.kind]}">${KLABEL[n.kind]}</span>`+
+        `<h3>${esc(n.title)}</h3>`+
+        `<div class="loc">${esc(n.file.split("/").pop())}:${n.line}</div>`+
+        `<div class="ai"><textarea maxlength="${AI_MAX}" class="${empty?'empty':''}" `+
+          `placeholder="AI: explain this ${mode==='code'?'code':'change'} (business meaning)…">${esc(n.ai)}</textarea>`+
+          `<div class="ai-foot"><span class="${empty?'req':''}">${empty?'required':'AI analysis'}</span>`+
+          `<span class="cnt">${n.ai.length}/${AI_MAX}</span></div></div>`;
+      card.addEventListener("click", e=>{ if(e.target.closest("textarea")) return; openDrawer(n); });
+      const ta = card.querySelector("textarea");
+      ta.addEventListener("input", ()=>{ card.querySelector(".cnt").textContent = ta.value.length+"/"+AI_MAX;
+        ta.classList.toggle("empty", !ta.value); card.querySelector(".ai-foot span").classList.toggle("req", !ta.value);
+        card.querySelector(".ai-foot span").textContent = ta.value? "AI analysis":"required"; });
+      colEl.appendChild(card);
+    }
+    board.appendChild(colEl);
+  }
+  requestAnimationFrame(drawLinks);
+  $("#foot").textContent = `${mode==='code'?'Code review (branch)':'Change review (PR / diff)'} · `+
+    `${vis.size}/${d.nodes.length} cards within depth ${depth} · click a card to open the code`;
+}
+
+function drawLinks(){
+  const d = dataset(); const vis = visibleIds();
+  const svg = $("#links"); const board=$("#board");
+  const br = board.getBoundingClientRect();
+  svg.setAttribute("width", board.scrollWidth); svg.setAttribute("height", board.scrollHeight);
+  svg.style.width = board.scrollWidth+"px"; svg.style.height = board.scrollHeight+"px";
+  let paths="";
+  for(const [a,b] of d.edges){
+    if(!vis.has(a)||!vis.has(b)) continue;
+    const ea=$("#card-"+a), eb=$("#card-"+b); if(!ea||!eb) continue;
+    const ra=ea.getBoundingClientRect(), rb=eb.getBoundingClientRect();
+    // source = left-most of the two (import direction); draw from its right edge to other's left edge
+    let s=ra, t=rb; if(ra.left>rb.left){ s=rb; t=ra; }
+    const x1=s.right-br.left, y1=s.top-br.top+s.height/2;
+    const x2=t.left-br.left,  y2=t.top-br.top+t.height/2;
+    const dx=Math.max(40,(x2-x1)/2);
+    paths += `<path d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" `+
+      `fill="none" stroke="var(--relhi)" stroke-opacity=".5" stroke-width="1.5"/>`;
+  }
+  svg.innerHTML = paths;
+}
+
+function openDrawer(n){
+  $("#dwName").textContent = n.file + ":" + n.line;
+  $("#dwCode").innerHTML = n.code.map(([t,s])=>`<span class="ln ${t}">${esc(s)}</span>`).join("");
+  $("#drawer").classList.add("open");
+  requestAnimationFrame(drawLinks);
+}
+function closeDrawer(){ $("#drawer").classList.remove("open"); requestAnimationFrame(drawLinks); }
+
+function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+$("#mode").addEventListener("click", e=>{ const b=e.target.closest("button"); if(!b) return;
+  mode=b.dataset.mode; [...e.currentTarget.children].forEach(x=>x.classList.toggle("on",x===b));
+  closeDrawer(); render(); });
+$("#depth").addEventListener("input", e=>{ depth=Math.max(1,parseInt(e.target.value)||1); render(); });
+$("#dwClose").addEventListener("click", closeDrawer);
+$("#stage").addEventListener("scroll", ()=>requestAnimationFrame(drawLinks));
+window.addEventListener("resize", ()=>requestAnimationFrame(drawLinks));
+render();
+</script>
+</body>
+</html>

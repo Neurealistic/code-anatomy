@@ -1,8 +1,12 @@
 # code-anatomy
 
-Visualize code and code changes — a VS Code extension.
+Visualize code and code changes — as a Claude artifact or a VS Code extension.
 
 > Early scaffold — the visualizer is being built.
+>
+> **Claude-only for now** — the per-card analysis is authored by Claude; other models / agents aren't wired yet.
+
+The visualization UI is specced in [docs/DESIGN.md](docs/DESIGN.md) (and prototyped in [`prototype/ui.html`](prototype/ui.html)).
 
 ## Goals
 
