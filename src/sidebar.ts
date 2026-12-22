@@ -77,9 +77,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
 
         case "logout": {
+          const ok = await vscode.window.showWarningMessage(
+            `Remove ${m.account} from Code Anatomy? (Full GitHub sign-out is in VS Code's Accounts menu, bottom-left.)`,
+            { modal: true }, "Remove");
+          if (ok !== "Remove") return;
           const r = this.repos(); delete r[m.account]; await this.saveRepos(r);
-          void vscode.window.showInformationMessage(
-            `Removed ${m.account} from Code Anatomy. To fully sign out, use VS Code's Accounts menu (bottom-left).`);
           return void this.pushState();
         }
 
@@ -100,6 +102,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
 
         case "deleteRepo": {
+          const ok = await vscode.window.showWarningMessage(`Remove ${m.fullName}?`, { modal: true }, "Remove");
+          if (ok !== "Remove") return;
           const r = this.repos(); r[m.account] = (r[m.account] ?? []).filter((x: string) => x !== m.fullName);
           await this.saveRepos(r);
           return void this.pushState();
@@ -253,8 +257,8 @@ document.getElementById('tree').addEventListener('click', (e) => {
   if (act) {
     const a = act.getAttribute('data-a');
     if (a==='addRepo'){ adding = (adding===acct?null:acct); open.add(acct); render(); wireAddBox(acct); }
-    else if (a==='acctMenu'){ if (confirm('Remove '+acct+' from Code Anatomy?')) post({type:'logout', account:acct}); }
-    else if (a==='repoMenu'){ if (confirm('Delete '+full+'?')) post({type:'deleteRepo', account:acct, fullName:full}); }
+    else if (a==='acctMenu'){ post({type:'logout', account:acct}); }
+    else if (a==='repoMenu'){ post({type:'deleteRepo', account:acct, fullName:full}); }
     else if (a==='gen'){ post({type:'generateReview', account:acct, fullName:full, number:Number(num)}); }
     return;
   }
