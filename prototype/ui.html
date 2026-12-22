@@ -12,6 +12,17 @@
     --accent:#3b82f6; --add:#2ea043; --mod:#d29922; --rel:#54607044; --relhi:#8b949e;
     color-scheme: dark;
   }
+  :root[data-theme="light"]{
+    --bg:#f6f8fa; --panel:#ffffff; --line:#d0d7de; --ink:#1f2328; --muted:#636c76;
+    --accent:#2563eb; --add:#1a7f37; --mod:#9a6700; --relhi:#8c959f;
+    color-scheme: light;
+  }
+  :root[data-theme="light"] .k-fn{ background:#ddf4ff; color:#0969da; }
+  :root[data-theme="light"] .k-cls{ background:#fbefff; color:#8250df; }
+  :root[data-theme="light"] .k-var{ background:#eaeef2; color:#57606a; }
+  :root[data-theme="light"] .k-add{ background:#dafbe1; color:#1a7f37; }
+  :root[data-theme="light"] .k-mod{ background:#fff8c5; color:#9a6700; }
+  :root[data-theme="light"] .card textarea.empty{ border-color:#e5a3a3; }
   *{ box-sizing:border-box; }
   html,body{ margin:0; height:100%; background:var(--bg); color:var(--ink);
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -29,11 +40,15 @@
   .depth{ display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
   .depth input{ width:52px; font:inherit; font-size:12px; padding:5px 7px; text-align:center;
     background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; }
+  .themebtn{ font-size:14px; line-height:1; padding:6px 9px; border:1px solid var(--line);
+    border-radius:8px; background:transparent; color:var(--ink); cursor:pointer; }
+  .themebtn:hover{ background:var(--line); }
 
   #stage{ flex:1; position:relative; overflow:auto; }
   #board{ position:relative; display:flex; gap:64px; align-items:flex-start; padding:28px 32px 60px;
     min-width:max-content; }
   svg#links{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+  #links path{ fill:none; stroke:var(--relhi); stroke-opacity:.55; stroke-width:1.5; }
 
   .col{ position:relative; z-index:1; width:260px; display:flex; flex-direction:column; gap:14px; }
   .col-head{ font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
@@ -93,6 +108,7 @@
     </div>
     <div class="spacer"></div>
     <div class="depth" style="opacity:.8">left → right = import direction</div>
+    <button id="theme" class="themebtn" type="button" aria-label="toggle day / night">🌙</button>
   </header>
 
   <div id="stage">
@@ -224,8 +240,7 @@ function drawLinks(){
     const x1=s.right-br.left, y1=s.top-br.top+s.height/2;
     const x2=t.left-br.left,  y2=t.top-br.top+t.height/2;
     const dx=Math.max(40,(x2-x1)/2);
-    paths += `<path d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" `+
-      `fill="none" stroke="var(--relhi)" stroke-opacity=".5" stroke-width="1.5"/>`;
+    paths += `<path d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}"/>`;
   }
   svg.innerHTML = paths;
 }
@@ -247,7 +262,18 @@ $("#depth").addEventListener("input", e=>{ depth=Math.max(1,parseInt(e.target.va
 $("#dwClose").addEventListener("click", closeDrawer);
 $("#stage").addEventListener("scroll", ()=>requestAnimationFrame(drawLinks));
 window.addEventListener("resize", ()=>requestAnimationFrame(drawLinks));
+
+const THEME_KEY="ca-theme";
+function applyTheme(t){ document.documentElement.dataset.theme = (t==="light")?"light":"";
+  $("#theme").textContent = (t==="light")?"☀":"🌙";
+  try{ localStorage.setItem(THEME_KEY,t); }catch(e){}
+  requestAnimationFrame(drawLinks); }
+$("#theme").addEventListener("click", ()=> applyTheme(document.documentElement.dataset.theme==="light"?"dark":"light"));
+let theme0="dark";
+try{ theme0 = localStorage.getItem(THEME_KEY) || (matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"); }catch(e){}
+
 render();
+applyTheme(theme0);
 </script>
 </body>
 </html>
